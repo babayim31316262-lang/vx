@@ -1,5 +1,5 @@
 --[[
-	HEXY | MM2 Farm + Fling + Track — Full v8
+	HEXY | MM2 Farm + Fling + Track — Full v9
 ]]
 
 if not game:IsLoaded() then game.Loaded:Wait() end
@@ -223,7 +223,7 @@ local function saveSettings(force)
 		return arr
 	end
 	local data = {
-		version = 8, autoSaveEnabled = autoSaveEnabled, toggles = savedToggleStates,
+		version = 9, autoSaveEnabled = autoSaveEnabled, toggles = savedToggleStates,
 		farmSpeed = farmSpeed, menuScale = MENU_SIZE,
 		lockedPlayers = setToArray(savedToggleStates.LockedPlayers),
 		selectedPlayers = setToArray(savedToggleStates.SelectedPlayers),
@@ -1247,11 +1247,30 @@ local function startFlingWithList(targets)
 	end
 	if flingHeartbeat then flingHeartbeat:Disconnect() end
 
-	local FLING_TIMEOUT = 1.5
-	local FLING_MAX_DISTANCE = 14
+	local FLING_TIMEOUT = 2.5
+	local FLING_DEAD_Y = -150
+	local FLING_MAX_DISTANCE = 45
 	local currentTarget = nil
 	local targetStartTime = 0
 	local lastPos = nil
+
+	local function pickNext()
+		local now = os.clock()
+		for i = 1, #flingTargets do
+			local p = flingTargets[((flingCurrentIndex + i - 2) % #flingTargets) + 1]
+			if p and p.Parent then
+				local _, h, r = getCharParts(p)
+				if h and r and h.Health > 0 and r.Position.Y > FLING_DEAD_Y then
+					flingCurrentIndex = ((flingCurrentIndex + i - 2) % #flingTargets) + 1
+					currentTarget = p
+					targetStartTime = now
+					lastPos = nil
+					return p
+				end
+			end
+		end
+		return nil
+	end
 
 	flingHeartbeat = RunService.Heartbeat:Connect(function()
 		if not flingActiveF then return end
@@ -1260,55 +1279,48 @@ local function startFlingWithList(targets)
 			flingStatusLabel.Text = L("flingStatusIdle")
 			return
 		end
+
 		local _, localHum, localRoot = getCharParts(LocalPlayer)
 		if not localHum or not localRoot or localHum.Health <= 0 then
 			if flingBAV then pcall(function() flingBAV:Destroy() end); flingBAV = nil end
 			flingStatusLabel.Text = L("flingStatusSelfRespawn")
 			return
 		end
+
 		local now = os.clock()
-		local function isAlive(plr)
-			if not plr or not plr.Parent then return false end
-			local _, h, r = getCharParts(plr)
-			return h ~= nil and r ~= nil and h.Health > 0 and r.Position.Y > -200
-		end
-		local function shouldSwitch(plr)
-			if not currentTarget then return true end
-			if not isAlive(currentTarget) then return true end
-			if now - targetStartTime > FLING_TIMEOUT then return true end
-			local _, _, r = getCharParts(currentTarget)
-			if lastPos and r and (r.Position - lastPos).Magnitude > FLING_MAX_DISTANCE then return true end
-			return false
-		end
-		if shouldSwitch(currentTarget) then
-			local found = nil
-			for i = 1, #flingTargets do
-				local p = flingTargets[((flingCurrentIndex + i - 2) % #flingTargets) + 1]
-				if p ~= currentTarget and isAlive(p) then
-					found = p
-					flingCurrentIndex = ((flingCurrentIndex + i - 2) % #flingTargets) + 1
-					break
-				end
+
+		local currentDead = false
+		if currentTarget then
+			local _, ch, cr = getCharParts(currentTarget)
+			if not currentTarget.Parent or not ch or not cr then
+				currentDead = true
+			elseif ch.Health <= 0 then
+				currentDead = true
+			elseif cr.Position.Y <= FLING_DEAD_Y then
+				currentDead = true
+			elseif lastPos and (cr.Position - lastPos).Magnitude > FLING_MAX_DISTANCE then
+				currentDead = true
+			elseif now - targetStartTime > FLING_TIMEOUT then
+				currentDead = true
 			end
-			if found then
-				currentTarget = found
-				targetStartTime = now
-				lastPos = nil
-			elseif not isAlive(currentTarget) then
+		else
+			currentDead = true
+		end
+
+		if currentDead then
+			local nextP = pickNext()
+			if not nextP then
 				flingStatusLabel.Text = L("flingStatusWaiting")
 				return
 			end
 		end
-		if not currentTarget then
-			flingStatusLabel.Text = L("flingStatusWaiting")
-			return
-		end
+
 		local targetChar, targetHum, targetRoot = getCharParts(currentTarget)
 		if not targetChar or not targetHum or not targetRoot or targetHum.Health <= 0 then
 			flingStatusLabel.Text = L("flingStatusWaiting")
-			currentTarget = nil
 			return
 		end
+
 		if not flingBAV or flingBAV.Parent ~= localRoot then
 			if flingBAV then pcall(function() flingBAV:Destroy() end) end
 			flingBAV = Instance.new("BodyAngularVelocity")
@@ -1318,6 +1330,7 @@ local function startFlingWithList(targets)
 			flingBAV.AngularVelocity = Vector3.new(0, 99999, 0)
 			flingBAV.Parent = localRoot
 		end
+
 		flingStatusLabel.Text = L("flingStatusActive") .. currentTarget.Name
 		pcall(function() Workspace.CurrentCamera.CameraSubject = targetHum end)
 		localHum.Sit = false
