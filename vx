@@ -1,10 +1,10 @@
 --[[
-	HEXY | MM2 Farm + Fling + Track — Full (v5)
+	HEXY | MM2 Farm + Fling + Track — Full (v7)
+	Fling fiziği: Pastebin'deki Lunyx Fling ile birebir aynı.
 ]]
 
 if not game:IsLoaded() then game.Loaded:Wait() end
 
--- // Servisler
 local CoreGui = game:GetService("CoreGui")
 local Players = game:GetService("Players")
 local LocalPlayer = Players.LocalPlayer
@@ -49,7 +49,6 @@ if LocalPlayer:FindFirstChild("PlayerGui") then
 	if old then old:Destroy() end
 end
 
--- // Dil
 local currentLang = "EN"
 pcall(function()
 	local loc = LocalPlayer.LocaleId or LocalizationService:GetAbridgedRobloxLocale()
@@ -59,7 +58,7 @@ end)
 local translations = {
 	TR = {
 		title = "HEXY | MM2 Farm", mainTab = "Farm", miscTab = "Ayarlar", playersTab = "Oyuncular",
-		flingTab = "Fling", trackTab = "Takip Et",
+		flingTab = "Fling", trackTab = "Takip Et", animTab = "Animasyonlar",
 		autoFarm = "Oto Coin Farm", speed = "Farm Hızı",
 		warning = "Hız 20 üstü olursa sizi oyundan atabilir",
 		autoReset = "Oto Reset (Çanta Dolunca)", autoSave = "AutoSave - Ayarları Otomatik Kaydet",
@@ -80,7 +79,7 @@ local translations = {
 	},
 	EN = {
 		title = "HEXY | MM2 Farm", mainTab = "Farm", miscTab = "Settings", playersTab = "Players",
-		flingTab = "Fling", trackTab = "Track",
+		flingTab = "Fling", trackTab = "Track", animTab = "Animations",
 		autoFarm = "Auto Coin Farm", speed = "Farm Speed",
 		warning = "Speed above 20 may get you kicked",
 		autoReset = "Auto Reset (Bag Full)", autoSave = "AutoSave - Save Settings Automatically",
@@ -102,7 +101,6 @@ local translations = {
 }
 local function L(key) return translations[currentLang][key] or key end
 
--- // İstatistik & Webhook
 local totalCoins = 0
 local startTime = os.time()
 local webhookURL = ""
@@ -111,7 +109,6 @@ local webhookCooldown = 150
 local targetUserId = LocalPlayer.UserId
 local targetUserName = LocalPlayer.Name
 
--- // Farm Değişkenleri
 local autoFarmEnabled = false
 local farming = false
 local bag_full = false
@@ -129,8 +126,8 @@ local resetting = false
 local antiAfkConnection = nil
 local antiFlingConnection = nil
 local antiFlingEnabled = true
+local flingActive = false
 
--- Kilit & seçim & takip state (önce tabloları oluştur — loadSettings bunlara yazacak)
 savedToggleStates.LockedPlayers = savedToggleStates.LockedPlayers or {}
 savedToggleStates.SelectedPlayers = savedToggleStates.SelectedPlayers or {}
 local lockedPlayers = savedToggleStates.LockedPlayers
@@ -154,7 +151,6 @@ task.spawn(function()
 	end
 end)
 
--- // Tema
 local BANNER_ID = "rbxassetid://76396890463650"
 local LOGO_ID = "rbxassetid://71738305884367"
 local TOGGLE_ID = "rbxassetid://71738305884367"
@@ -171,7 +167,6 @@ local theme = {
 }
 local themeElements = {}
 
--- // AutoSave (düzeltilmiş)
 local CONFIG_FILE = "HEXY_MM2_Farm_Settings.json"
 local SETTINGS_CACHE_KEY = "HEXYMM2FarmSettings_Shared"
 local function colorToArray(c) return {math.floor(c.R*255+0.5), math.floor(c.G*255+0.5), math.floor(c.B*255+0.5)} end
@@ -203,11 +198,9 @@ local function loadSettings()
 		end
 	end
 	if type(data.lockedPlayers) == "table" then
-		savedToggleStates.LockedPlayers = savedToggleStates.LockedPlayers or {}
 		for _, uid in ipairs(data.lockedPlayers) do savedToggleStates.LockedPlayers[tostring(uid)] = true end
 	end
 	if type(data.selectedPlayers) == "table" then
-		savedToggleStates.SelectedPlayers = savedToggleStates.SelectedPlayers or {}
 		for _, uid in ipairs(data.selectedPlayers) do savedToggleStates.SelectedPlayers[tostring(uid)] = true end
 	end
 	if type(data.trackUserId) == "number" or type(data.trackUserId) == "string" then
@@ -231,7 +224,7 @@ local function saveSettings(force)
 		return arr
 	end
 	local data = {
-		version = 5, autoSaveEnabled = autoSaveEnabled, toggles = savedToggleStates,
+		version = 7, autoSaveEnabled = autoSaveEnabled, toggles = savedToggleStates,
 		farmSpeed = farmSpeed, menuScale = MENU_SIZE,
 		lockedPlayers = setToArray(savedToggleStates.LockedPlayers),
 		selectedPlayers = setToArray(savedToggleStates.SelectedPlayers),
@@ -254,9 +247,6 @@ task.spawn(function()
 	end
 end)
 
--- ============================================================
--- KARAKTER STABİLİZASYON SİSTEMİ
--- ============================================================
 local function getHRP() local c = LocalPlayer.Character; return c and c:FindFirstChild("HumanoidRootPart") end
 local function getHumanoid() local c = LocalPlayer.Character; return c and c:FindFirstChildOfClass("Humanoid") end
 
@@ -326,6 +316,7 @@ end
 local undergroundConnection
 undergroundConnection = RunService.Heartbeat:Connect(function()
 	if getgenv()[sessionKey] ~= mySession then undergroundConnection:Disconnect(); return end
+	if flingActive then return end
 	local char = LocalPlayer.Character
 	local hrp = char and char:FindFirstChild("HumanoidRootPart")
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
@@ -366,9 +357,6 @@ local function prepareFarmCharacter()
 	if root then root.AssemblyLinearVelocity = Vector3.zero; root.AssemblyAngularVelocity = Vector3.zero end
 end
 
--- ============================================================
--- AUTO ANTI-FLING
--- ============================================================
 local ANTI_FLING_LINEAR_LIMIT = 100
 local ANTI_FLING_ANGULAR_LIMIT = 125
 
@@ -400,9 +388,6 @@ local function stopAutoAntiFling()
 	if antiFlingConnection then antiFlingConnection:Disconnect(); antiFlingConnection = nil end
 end
 
--- ============================================================
--- YÜKLEME EKRANI
--- ============================================================
 do
 	local PINK = Color3.fromRGB(255, 30, 140); local DARK = Color3.fromRGB(16, 3, 11)
 	local IntroGui = Instance.new("ScreenGui")
@@ -479,27 +464,6 @@ do
 	end)
 end
 
--- ============================================================
--- MODERN ÇİZGİ İKONLAR (SVG data URI)
--- ============================================================
-local function svgUri(body, strokeColor)
-	local svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="'
-		.. (strokeColor or "%23FFFFFF") .. '" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'
-		.. body .. '</svg>'
-	return "data:image/svg+xml;utf8," .. svg
-end
-
-local ICONS = {
-	Farm = svgUri('<path d="M3 10.5L12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M9.5 21v-6h5v6"/>'),
-	Misc = svgUri('<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>'),
-	Players = svgUri('<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>'),
-	Fling = svgUri('<polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>'),
-	Track = svgUri('<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/><line x1="12" y1="2" x2="12" y2="5"/><line x1="12" y1="19" x2="12" y2="22"/><line x1="2" y1="12" x2="5" y2="12"/><line x1="19" y1="12" x2="22" y2="12"/>')
-}
-
--- ============================================================
--- ANA ARAYÜZ
--- ============================================================
 local ScreenGui = Instance.new("ScreenGui")
 ScreenGui.Name = "MM2FarmUI"; ScreenGui.ResetOnSpawn = false
 ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling; ScreenGui.Parent = CoreGui
@@ -566,41 +530,26 @@ SidebarStroke.Color = theme.border; SidebarStroke.Thickness = 1; SidebarStroke.T
 table.insert(themeElements, {obj = SidebarStroke, prop = "Color", key = "border"})
 
 local tabButtons = {}
-local function createTabBtn(name, text, iconKey, yPos)
+local function createTabBtn(name, text, yPos)
 	local btn = Instance.new("TextButton", Sidebar)
 	btn.Size = UDim2.new(1, -8, 0, 34); btn.Position = UDim2.new(0, 4, 0, yPos)
 	btn.BackgroundColor3 = (name == "Farm") and Color3.fromRGB(120, 12, 70) or theme.bgLighter
-	btn.BackgroundTransparency = 0.1; btn.BorderSizePixel = 0; btn.Text = ""
-	btn.Name = name .. "Tab"; btn.AutoButtonColor = false
+	btn.BackgroundTransparency = 0.1; btn.BorderSizePixel = 0; btn.Text = text
+	btn.TextColor3 = (name == "Farm") and Color3.fromRGB(255, 255, 255) or theme.textDim
+	btn.TextSize = 12; btn.Font = Enum.Font.GothamBold; btn.Name = name .. "Tab"
+	btn.TextXAlignment = Enum.TextXAlignment.Left
 	Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 8)
-
-	local icon = Instance.new("ImageLabel", btn)
-	icon.Name = "Icon"
-	icon.BackgroundTransparency = 1
-	icon.Size = UDim2.new(0, 18, 0, 18)
-	icon.Position = UDim2.new(0, 10, 0.5, -9)
-	icon.Image = ICONS[iconKey] or ""
-	icon.ImageColor3 = (name == "Farm") and Color3.fromRGB(255, 255, 255) or theme.textDim
-
-	local lbl = Instance.new("TextLabel", btn)
-	lbl.Name = "Label"
-	lbl.BackgroundTransparency = 1
-	lbl.Position = UDim2.new(0, 34, 0, 0)
-	lbl.Size = UDim2.new(1, -36, 1, 0)
-	lbl.Font = Enum.Font.GothamMedium
-	lbl.Text = text
-	lbl.TextSize = 12
-	lbl.TextColor3 = (name == "Farm") and Color3.fromRGB(255, 255, 255) or theme.textDim
-	lbl.TextXAlignment = Enum.TextXAlignment.Left
+	local pad = Instance.new("UIPadding", btn); pad.PaddingLeft = UDim.new(0, 10)
 	return btn
 end
 
-local MainTabBtn = createTabBtn("Farm", L("mainTab"), "Farm", 8)
-local MiscTabBtn = createTabBtn("Misc", L("miscTab"), "Misc", 44)
-local PlayersTabBtn = createTabBtn("Players", L("playersTab"), "Players", 80)
-local FlingTabBtn = createTabBtn("Fling", L("flingTab"), "Fling", 116)
-local TrackTabBtn = createTabBtn("Track", L("trackTab"), "Track", 152)
-tabButtons = {MainTabBtn, MiscTabBtn, PlayersTabBtn, FlingTabBtn, TrackTabBtn}
+local MainTabBtn = createTabBtn("Farm", "🏠  " .. L("mainTab"), 8)
+local MiscTabBtn = createTabBtn("Misc", "⚙️  " .. L("miscTab"), 44)
+local PlayersTabBtn = createTabBtn("Players", "👥  " .. L("playersTab"), 80)
+local FlingTabBtn = createTabBtn("Fling", "⚡  " .. L("flingTab"), 116)
+local TrackTabBtn = createTabBtn("Track", "🎯  " .. L("trackTab"), 152)
+local AnimationsTabBtn = createTabBtn("Animations", "🕺  " .. L("animTab"), 188)
+tabButtons = {MainTabBtn, MiscTabBtn, PlayersTabBtn, FlingTabBtn, TrackTabBtn, AnimationsTabBtn}
 
 do
 	if BACKGROUND_ID ~= "" then
@@ -674,8 +623,9 @@ local MiscContent = makeScroll("MiscContent"); MiscContent.Visible = false
 local PlayersContent = makeScroll("PlayersContent"); PlayersContent.Visible = false
 local FlingContent = makeScroll("FlingContent"); FlingContent.Visible = false
 local TrackContent = makeScroll("TrackContent"); TrackContent.Visible = false
+local AnimationsContent = makeScroll("AnimationsContent"); AnimationsContent.Visible = false
 
-local contentsList = {MainContent, MiscContent, PlayersContent, FlingContent, TrackContent}
+local contentsList = {MainContent, MiscContent, PlayersContent, FlingContent, TrackContent, AnimationsContent}
 for _, scroll in ipairs(contentsList) do
 	local list = Instance.new("UIListLayout", scroll)
 	list.SortOrder = Enum.SortOrder.LayoutOrder
@@ -692,21 +642,15 @@ local currentTab = "Farm"
 local tabAnimationsEnabled = true
 local hoverAnimationsEnabled = true
 
-local function updateTabVisual(btn, active)
-	local lbl = btn:FindFirstChild("Label")
-	local icon = btn:FindFirstChild("Icon")
-	local targetColor = active and Color3.fromRGB(255, 255, 255) or theme.textDim
-	TweenService:Create(btn, TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-		BackgroundColor3 = active and Color3.fromRGB(120, 12, 70) or theme.bgLighter
-	}):Play()
-	if lbl then TweenService:Create(lbl, TweenInfo.new(0.16), {TextColor3 = targetColor}):Play() end
-	if icon then TweenService:Create(icon, TweenInfo.new(0.16), {ImageColor3 = targetColor}):Play() end
-end
-
 local function switchTab(tabName)
-	local contents = {Farm = MainContent, Misc = MiscContent, Players = PlayersContent, Fling = FlingContent, Track = TrackContent}
+	local contents = {Farm = MainContent, Misc = MiscContent, Players = PlayersContent, Fling = FlingContent, Track = TrackContent, Animations = AnimationsContent}
 	for _, btn in ipairs(tabButtons) do
-		updateTabVisual(btn, btn.Name == tabName .. "Tab")
+		local active = btn.Name == tabName .. "Tab"
+		local targetColor = active and Color3.fromRGB(120, 12, 70) or theme.bgLighter
+		local targetText = active and Color3.fromRGB(255, 255, 255) or theme.textDim
+		TweenService:Create(btn, TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			BackgroundColor3 = targetColor, TextColor3 = targetText
+		}):Play()
 	end
 	for name, frame in pairs(contents) do
 		local shouldShow = name == tabName
@@ -732,8 +676,9 @@ MiscTabBtn.MouseButton1Click:Connect(function() switchTab("Misc") end)
 PlayersTabBtn.MouseButton1Click:Connect(function() switchTab("Players") end)
 FlingTabBtn.MouseButton1Click:Connect(function() switchTab("Fling") end)
 TrackTabBtn.MouseButton1Click:Connect(function() switchTab("Track") end)
+AnimationsTabBtn.MouseButton1Click:Connect(function() switchTab("Animations") end)
 
-local function bindHoverTween(button, hoverColor)
+local function bindHoverTween(button, normalColor, hoverColor)
 	if not button or not button:IsA("GuiButton") then return end
 	button.MouseEnter:Connect(function()
 		if hoverAnimationsEnabled and button.Name ~= currentTab .. "Tab" then
@@ -742,17 +687,14 @@ local function bindHoverTween(button, hoverColor)
 	end)
 	button.MouseLeave:Connect(function()
 		if hoverAnimationsEnabled and button.Name ~= currentTab .. "Tab" then
-			TweenService:Create(button, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {BackgroundColor3 = theme.bgLighter}):Play()
+			TweenService:Create(button, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {BackgroundColor3 = normalColor}):Play()
 		end
 	end)
 end
 for _, tabButton in ipairs(tabButtons) do
-	bindHoverTween(tabButton, Color3.fromRGB(90, 18, 58))
+	bindHoverTween(tabButton, theme.bgLighter, Color3.fromRGB(90, 18, 58))
 end
 
--- ============================================================
--- TEMA UYGULAMA
--- ============================================================
 local function applyTheme()
 	for _, item in ipairs(themeElements) do
 		if item.obj and item.obj.Parent then item.obj[item.prop] = theme[item.key] end
@@ -763,9 +705,6 @@ local function applyTheme()
 	MainStroke.Color = theme.border; Title.TextColor3 = theme.text; LangLabel.TextColor3 = theme.textDim
 end
 
--- ============================================================
--- TOGGLE & INPUT
--- ============================================================
 local toggles = {}
 local function createToggle(parent, name, text, callback)
 	local TFrame = Instance.new("Frame", parent)
@@ -835,9 +774,7 @@ local function createInput(parent, text, defaultText, callback)
 	return IFrame, TextBox
 end
 
--- ============================================================
--- FARM SAYFASI
--- ============================================================
+-- FARM
 local farmHeader = Instance.new("TextLabel", MainContent)
 farmHeader.Size = UDim2.new(1, -10, 0, 22); farmHeader.BackgroundTransparency = 1
 farmHeader.Font = Enum.Font.GothamBold; farmHeader.Text = L("farmHeader"); farmHeader.TextColor3 = theme.accent
@@ -893,9 +830,7 @@ createToggle(MainContent, "AntiFling", "Anti fling", function(state)
 	if state then startAutoAntiFling() else stopAutoAntiFling() end
 end)
 
--- ============================================================
--- AYARLAR SAYFASI
--- ============================================================
+-- MISC
 createToggle(MiscContent, "AutoSave", L("autoSave"), function(state)
 	autoSaveEnabled = state; savedToggleStates.AutoSave = state; saveSettings(true)
 end)
@@ -916,9 +851,18 @@ WebhookTimerLabel.Font = Enum.Font.GothamBold; WebhookTimerLabel.Text = L("webho
 WebhookTimerLabel.TextColor3 = Color3.fromRGB(255, 200, 100); WebhookTimerLabel.TextSize = 11
 WebhookTimerLabel.TextXAlignment = Enum.TextXAlignment.Center
 
--- ============================================================
--- OYUNCULAR SAYFASI
--- ============================================================
+-- ANIMATIONS (sadece 3 toggle, troll başlığı yok)
+createToggle(AnimationsContent, "MenuAnimations", currentLang == "TR" and "Menü Açma/Kapama" or "Menu Open/Close", function(state)
+	menuAnimationsEnabled = state
+end)
+createToggle(AnimationsContent, "TabAnimations", currentLang == "TR" and "Sekme Geçişleri" or "Tab Transitions", function(state)
+	tabAnimationsEnabled = state
+end)
+createToggle(AnimationsContent, "HoverAnimations", currentLang == "TR" and "Buton Hover Efektleri" or "Button Hover Effects", function(state)
+	hoverAnimationsEnabled = state
+end)
+
+-- PLAYERS
 local PlayersHeader = Instance.new("TextLabel", PlayersContent)
 PlayersHeader.Name = "PlayersHeader"; PlayersHeader.LayoutOrder = 0
 PlayersHeader.Size = UDim2.new(1, -8, 0, 28); PlayersHeader.BackgroundTransparency = 1
@@ -1050,9 +994,7 @@ task.spawn(function()
 	end
 end)
 
--- ============================================================
--- FLING SAYFASI
--- ============================================================
+-- FLING
 FlingContent.UIListLayout.Padding = UDim.new(0, 6)
 local flingRoot = Instance.new("Frame", FlingContent)
 flingRoot.Size = UDim2.new(1, -10, 0, 260); flingRoot.BackgroundTransparency = 1
@@ -1066,7 +1008,6 @@ flingRight.BackgroundTransparency = 1
 local leftHeader = Instance.new("TextLabel", flingLeft)
 leftHeader.Size = UDim2.new(1, 0, 0, 22); leftHeader.BackgroundTransparency = 1
 leftHeader.Font = Enum.Font.GothamBold; leftHeader.TextSize = 13; leftHeader.TextColor3 = theme.text
-leftHeader.Text = L("flingSelectHeader") .. " (" .. tostring(#Players:GetPlayers() - 1) .. "/" .. tostring(Players.MaxPlayers - 1) .. ")"
 leftHeader.TextXAlignment = Enum.TextXAlignment.Left
 
 local flingSearchFrame = Instance.new("Frame", flingLeft)
@@ -1088,12 +1029,14 @@ flingList.ScrollBarImageColor3 = theme.accent; flingList.CanvasSize = UDim2.new(
 Instance.new("UICorner", flingList).CornerRadius = UDim.new(0, 8)
 local flingListLayout = Instance.new("UIListLayout", flingList)
 flingListLayout.Padding = UDim.new(0, 4); flingListLayout.SortOrder = Enum.SortOrder.LayoutOrder
+flingListLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
+	flingList.CanvasSize = UDim2.new(0, 0, 0, flingListLayout.AbsoluteContentSize.Y + 8)
+end)
 
 local flingSelectedHeader = Instance.new("TextLabel", flingRight)
 flingSelectedHeader.Size = UDim2.new(1, 0, 0, 22); flingSelectedHeader.BackgroundTransparency = 1
 flingSelectedHeader.Font = Enum.Font.GothamBold; flingSelectedHeader.TextSize = 13
 flingSelectedHeader.TextColor3 = theme.text; flingSelectedHeader.TextXAlignment = Enum.TextXAlignment.Left
-flingSelectedHeader.Text = L("flingSelectedHeader") .. " (0)"
 
 local flingSelectedList = Instance.new("Frame", flingRight)
 flingSelectedList.Size = UDim2.new(1, 0, 0, 70); flingSelectedList.Position = UDim2.new(0, 0, 0, 26)
@@ -1138,17 +1081,15 @@ flingLockHint.Font = Enum.Font.Gotham; flingLockHint.Text = "🔒 " .. L("flingL
 flingLockHint.TextColor3 = theme.textDim; flingLockHint.TextSize = 9
 flingLockHint.TextXAlignment = Enum.TextXAlignment.Left
 
--- Fling motoru
-local flingActive = false
+-- FLING MOTORU (Pastebin Lunyx birebir)
+local flingActiveF = false
 local flingTargets = {}
 local flingCurrentIndex = 0
 local flingSavedCFrame = nil
 local flingSavedDestroyHeight = Workspace.FallenPartsDestroyHeight
 local flingBAV = nil
 local flingHeartbeat = nil
-
-local LOCK_ON_ICON = svgUri('<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>')
-local LOCK_OFF_ICON = svgUri('<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.5-2"/>')
+local flingSpinAngle = 0
 
 local function getCharParts(player)
 	if not player then return nil end
@@ -1171,6 +1112,7 @@ local function stopFlingPhysics(restorePos)
 		pcall(function() Workspace.CurrentCamera.CameraSubject = lhum end)
 	end
 	pcall(function() Workspace.FallenPartsDestroyHeight = flingSavedDestroyHeight end)
+	flingActiveF = false
 	flingActive = false
 end
 
@@ -1180,9 +1122,8 @@ local function clearFlingList()
 	end
 end
 
-local flingRows = {}
 local function refreshFlingList()
-	clearFlingList(); flingRows = {}
+	clearFlingList()
 	local query = string.lower(flingSearchBox.Text or "")
 	local others = {}
 	for _, p in ipairs(Players:GetPlayers()) do if p ~= LocalPlayer then table.insert(others, p) end end
@@ -1212,22 +1153,17 @@ local function refreshFlingList()
 			local uidStr = tostring(plr.UserId)
 			local isLocked = lockedPlayers[uidStr] == true
 
-			-- Modern kilit butonu (yuvarlak arka plan + net ikon)
 			local lockBtn = Instance.new("TextButton", row)
 			lockBtn.Size = UDim2.new(0, 24, 0, 24); lockBtn.Position = UDim2.new(1, -54, 0, 5)
 			lockBtn.BackgroundColor3 = isLocked and Color3.fromRGB(110, 15, 65) or theme.bg
-			lockBtn.BackgroundTransparency = 0.05; lockBtn.BorderSizePixel = 0; lockBtn.Text = ""
-			lockBtn.AutoButtonColor = false
+			lockBtn.BackgroundTransparency = 0.05; lockBtn.BorderSizePixel = 0
+			lockBtn.Text = isLocked and "🔒" or "🔓"
+			lockBtn.TextColor3 = isLocked and Color3.fromRGB(255, 255, 255) or theme.textDim
+			lockBtn.TextSize = 14; lockBtn.Font = Enum.Font.GothamBold; lockBtn.AutoButtonColor = false
 			Instance.new("UICorner", lockBtn).CornerRadius = UDim.new(1, 0)
 			local lockStroke = Instance.new("UIStroke", lockBtn)
 			lockStroke.Color = isLocked and theme.accent or theme.border
 			lockStroke.Thickness = 1; lockStroke.Transparency = isLocked and 0.1 or 0.5
-
-			local lockIcon = Instance.new("ImageLabel", lockBtn)
-			lockIcon.Name = "Icon"; lockIcon.BackgroundTransparency = 1
-			lockIcon.Size = UDim2.new(0, 14, 0, 14); lockIcon.Position = UDim2.new(0.5, -7, 0.5, -7)
-			lockIcon.Image = isLocked and LOCK_ON_ICON or LOCK_OFF_ICON
-			lockIcon.ImageColor3 = isLocked and Color3.fromRGB(255, 255, 255) or theme.textDim
 
 			lockBtn.MouseButton1Click:Connect(function()
 				lockedPlayers[uidStr] = not lockedPlayers[uidStr]
@@ -1236,8 +1172,8 @@ local function refreshFlingList()
 				lockBtn.BackgroundColor3 = on and Color3.fromRGB(110, 15, 65) or theme.bg
 				lockStroke.Color = on and theme.accent or theme.border
 				lockStroke.Transparency = on and 0.1 or 0.5
-				lockIcon.Image = on and LOCK_ON_ICON or LOCK_OFF_ICON
-				lockIcon.ImageColor3 = on and Color3.fromRGB(255, 255, 255) or theme.textDim
+				lockBtn.Text = on and "🔒" or "🔓"
+				lockBtn.TextColor3 = on and Color3.fromRGB(255, 255, 255) or theme.textDim
 			end)
 
 			local check = Instance.new("TextButton", row)
@@ -1257,7 +1193,6 @@ local function refreshFlingList()
 				saveSettings()
 				refreshFlingSelected()
 			end)
-			flingRows[uidStr] = row
 		end
 	end
 	leftHeader.Text = L("flingSelectHeader") .. " (" .. tostring(count) .. "/" .. tostring(Players.MaxPlayers - 1) .. ")"
@@ -1301,9 +1236,7 @@ Players.PlayerAdded:Connect(function() refreshFlingList(); refreshFlingSelected(
 Players.PlayerRemoving:Connect(function() refreshFlingList(); refreshFlingSelected() end)
 
 local function startFlingWithList(targets)
-	if #targets == 0 then
-		flingStatusLabel.Text = L("flingNoTarget"); return
-	end
+	if #targets == 0 then flingStatusLabel.Text = L("flingNoTarget"); return end
 	if autoFarmEnabled then
 		autoFarmEnabled = false
 		savedToggleStates.AutoFarm = false
@@ -1312,30 +1245,31 @@ local function startFlingWithList(targets)
 	end
 	flingTargets = targets
 	flingCurrentIndex = 1
+	flingActiveF = true
 	flingActive = true
+	flingSpinAngle = 0
 	local _, _, lroot = getCharParts(LocalPlayer)
 	if lroot then flingSavedCFrame = lroot.CFrame end
 	pcall(function() flingSavedDestroyHeight = Workspace.FallenPartsDestroyHeight; Workspace.FallenPartsDestroyHeight = 0/0 end)
 	local lhum = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
 	if lhum then pcall(function() lhum:SetStateEnabled(Enum.HumanoidStateType.Seated, false); lhum.Sit = false end) end
 	if flingHeartbeat then flingHeartbeat:Disconnect() end
-	local spinAngle = 0
 	flingHeartbeat = RunService.Heartbeat:Connect(function()
-		if not flingActive then return end
+		if not flingActiveF then return end
 		if #flingTargets == 0 then stopFlingPhysics(true); flingStatusLabel.Text = L("flingStatusIdle"); return end
 		local _, localHum, localRoot = getCharParts(LocalPlayer)
 		if not localHum or not localRoot or localHum.Health <= 0 then
 			if flingBAV then pcall(function() flingBAV:Destroy() end); flingBAV = nil end
 			flingStatusLabel.Text = L("flingStatusSelfRespawn"); return
 		end
-		local targetPlr = nil; local targetChar, targetHum, targetRoot
+		local targetPlr = nil; local targetHum, targetRoot
 		for i = 1, #flingTargets do
 			local p = flingTargets[((flingCurrentIndex + i - 2) % #flingTargets) + 1]
 			if p and p.Parent then
 				local c, h, r = getCharParts(p)
 				if c and h and r and h.Health > 0 and r.Position.Y > -450 then
 					flingCurrentIndex = ((flingCurrentIndex + i - 2) % #flingTargets) + 1
-					targetPlr = p; targetChar, targetHum, targetRoot = c, h, r; break
+					targetPlr = p; targetHum, targetRoot = h, r; break
 				end
 			end
 		end
@@ -1343,20 +1277,21 @@ local function startFlingWithList(targets)
 		if not flingBAV or flingBAV.Parent ~= localRoot then
 			if flingBAV then pcall(function() flingBAV:Destroy() end) end
 			flingBAV = Instance.new("BodyAngularVelocity")
-			flingBAV.Name = "HexyFlingSpin"; flingBAV.MaxTorque = Vector3.new(0, math.huge, 0)
-			flingBAV.P = math.huge; flingBAV.AngularVelocity = Vector3.new(0, 99999, 0)
+			flingBAV.Name = "HexyFlingSpin"
+			flingBAV.MaxTorque = Vector3.new(0, math.huge, 0)
+			flingBAV.P = math.huge
+			flingBAV.AngularVelocity = Vector3.new(0, 99999, 0)
 			flingBAV.Parent = localRoot
 		end
 		flingStatusLabel.Text = L("flingStatusActive") .. targetPlr.Name
 		pcall(function() Workspace.CurrentCamera.CameraSubject = targetHum end)
 		localHum.Sit = false
-		spinAngle = (spinAngle + 60) % 360
-		-- Zıplayan hedefte ıskalamamak için tahmin yerine doğrudan hedefin CFrame'ine kilitlen
-		localRoot.CFrame = targetRoot.CFrame * CFrame.Angles(math.rad(spinAngle), math.rad(spinAngle * 0.5), 0)
+		flingSpinAngle = (flingSpinAngle + 60) % 360
+		-- Lunyx Fling'in orijinal fiziği
+		local predictedCFrame = targetRoot.CFrame + (targetRoot.Velocity * 0.12)
+		localRoot.CFrame = predictedCFrame * CFrame.Angles(math.rad(flingSpinAngle), math.rad(flingSpinAngle * 0.5), 0)
 		localRoot.Velocity = Vector3.new(9e7, 9e7 * 10, 9e7)
 		localRoot.RotVelocity = Vector3.new(9e8, 9e8, 9e8)
-		localRoot.AssemblyLinearVelocity = Vector3.zero
-		localRoot.AssemblyAngularVelocity = Vector3.zero
 	end)
 end
 
@@ -1384,9 +1319,7 @@ end)
 
 refreshFlingList(); refreshFlingSelected()
 
--- ============================================================
--- TAKİP ET (TRACK) SAYFASI
--- ============================================================
+-- TRACK
 TrackContent.UIListLayout.Padding = UDim.new(0, 6)
 
 local trackHeader = Instance.new("TextLabel", TrackContent)
@@ -1436,12 +1369,10 @@ trackStatusLabel.Font = Enum.Font.Gotham; trackStatusLabel.Text = L("trackStatus
 trackStatusLabel.TextColor3 = theme.textDim; trackStatusLabel.TextSize = 10
 trackStatusLabel.TextXAlignment = Enum.TextXAlignment.Left
 
-local trackRows = {}
 local function refreshTrackList()
 	for _, c in ipairs(trackList:GetChildren()) do
 		if c:IsA("GuiObject") then c:Destroy() end
 	end
-	trackRows = {}
 	local query = string.lower(trackSearchBox.Text or "")
 	local others = {}
 	for _, p in ipairs(Players:GetPlayers()) do if p ~= LocalPlayer then table.insert(others, p) end end
@@ -1471,7 +1402,6 @@ local function refreshTrackList()
 				refreshTrackList()
 				trackStatusLabel.Text = L("trackStatusActive") .. plr.Name
 			end)
-			trackRows[uidStr] = row
 		end
 	end
 end
@@ -1482,7 +1412,6 @@ Players.PlayerRemoving:Connect(function(p)
 	refreshTrackList()
 end)
 
--- Track motoru
 local TRACK_DISTANCE = 6
 local trackConnection = nil
 
@@ -1527,17 +1456,15 @@ trackBtnStart.MouseButton1Click:Connect(function() startTrack(trackTarget) end)
 trackBtnStop.MouseButton1Click:Connect(function() stopTrack() end)
 
 if savedToggleStates.TrackUserId then
-	local found = nil
 	for _, p in ipairs(Players:GetPlayers()) do
-		if tostring(p.UserId) == tostring(savedToggleStates.TrackUserId) then found = p; break end
+		if tostring(p.UserId) == tostring(savedToggleStates.TrackUserId) then
+			trackTarget = p; trackStatusLabel.Text = L("trackStatusActive") .. p.Name; break
+		end
 	end
-	if found then trackTarget = found; trackStatusLabel.Text = L("trackStatusActive") .. found.Name end
 end
 refreshTrackList()
 
--- ============================================================
 -- ALT PROFİL ÇUBUĞU
--- ============================================================
 local BottomBar = Instance.new("Frame", MainFrame)
 BottomBar.Size = UDim2.new(1, 0, 0, 50); BottomBar.Position = UDim2.new(0, 0, 1, -50)
 BottomBar.BackgroundColor3 = theme.bgLight; BottomBar.BackgroundTransparency = 0.15; BottomBar.BorderSizePixel = 0
@@ -1581,9 +1508,7 @@ LangStatus.Size = UDim2.new(0, 120, 0, 16); LangStatus.Font = Enum.Font.Gotham
 LangStatus.Text = L("langStatus"); LangStatus.TextColor3 = Color3.fromRGB(150, 150, 160)
 LangStatus.TextSize = 10; LangStatus.TextXAlignment = Enum.TextXAlignment.Right
 
--- ============================================================
 -- SÜRE & WEBHOOK SAYACI
--- ============================================================
 task.spawn(function()
 	while task.wait(1) do
 		if getgenv()[sessionKey] ~= mySession then break end
@@ -1597,9 +1522,7 @@ task.spawn(function()
 	end
 end)
 
--- ============================================================
 -- SÜRÜKLEME
--- ============================================================
 local dragging = false
 local dragStart, startPos
 TopBar.InputBegan:Connect(function(input)
@@ -1617,9 +1540,7 @@ UserInputService.InputEnded:Connect(function(input)
 	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then dragging = false end
 end)
 
--- ============================================================
 -- FARM MEKANİKLERİ
--- ============================================================
 local collectedCoins = {}
 local COIN_COOLDOWN = 0.8
 
@@ -1832,9 +1753,7 @@ task.spawn(function()
 	end
 end)
 
--- ============================================================
 -- MENÜ AÇMA/KAPAMA + TOGGLE BUTONU
--- ============================================================
 local menuAnimationToken = 0
 local menuScale = MainFrame:FindFirstChild("MenuScale")
 local finalTopBarPosition = TopBar.Position
