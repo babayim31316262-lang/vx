@@ -1,4 +1,4 @@
--- Lunyx Universal Loop-Fling (Düzeltilmiş sürüm)
+-- Lunyx Universal Loop-Fling (R6 / R15 / MM2 uyumlu)
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
@@ -17,9 +17,8 @@ local function getGuiParent()
 end
 
 local guiParent = getGuiParent()
-local existingGui = guiParent:FindFirstChild("LunyxFlingUI")
-if existingGui then
-	existingGui:Destroy()
+if guiParent:FindFirstChild("LunyxFlingUI") then
+	guiParent.LunyxFlingUI:Destroy()
 end
 
 -- Durum değişkenleri
@@ -28,18 +27,9 @@ local flingEnabled = false
 local activeFlinging = false
 local savedCFrame = nil
 local savedDestroyHeight = Workspace.FallenPartsDestroyHeight
-local destroyHeightModified = false
 local bavInstance = nil
 local spinAngle = 0
 local playerButtons = {}
-local connections = {}
-
-local function isFiniteVector(v)
-	return typeof(v) == "Vector3"
-		and v.X == v.X and math.abs(v.X) ~= math.huge
-		and v.Y == v.Y and math.abs(v.Y) ~= math.huge
-		and v.Z == v.Z and math.abs(v.Z) ~= math.huge
-end
 
 -- UI Oluşturma
 local ScreenGui = Instance.new("ScreenGui")
@@ -57,20 +47,25 @@ MainFrame.BorderSizePixel = 0
 MainFrame.Active = true
 MainFrame.Parent = ScreenGui
 
-Instance.new("UICorner", MainFrame).CornerRadius = UDim.new(0, 8)
+local MainCorner = Instance.new("UICorner")
+MainCorner.CornerRadius = UDim.new(0, 8)
+MainCorner.Parent = MainFrame
 
 local MainStroke = Instance.new("UIStroke")
 MainStroke.Color = Color3.fromRGB(55, 55, 70)
 MainStroke.Thickness = 1
 MainStroke.Parent = MainFrame
 
--- Üst Bar
+-- Üst Bar (Sürüklenebilir)
 local TopBar = Instance.new("Frame")
 TopBar.Size = UDim2.new(1, 0, 0, 34)
 TopBar.BackgroundColor3 = Color3.fromRGB(28, 28, 35)
 TopBar.BorderSizePixel = 0
 TopBar.Parent = MainFrame
-Instance.new("UICorner", TopBar).CornerRadius = UDim.new(0, 8)
+
+local TopCorner = Instance.new("UICorner")
+TopCorner.CornerRadius = UDim.new(0, 8)
+TopCorner.Parent = TopBar
 
 local Title = Instance.new("TextLabel")
 Title.Size = UDim2.new(1, -70, 1, 0)
@@ -112,6 +107,7 @@ Content.Position = UDim2.new(0, 8, 0, 38)
 Content.BackgroundTransparency = 1
 Content.Parent = MainFrame
 
+-- Arama Kutusu
 local SearchBox = Instance.new("TextBox")
 SearchBox.Size = UDim2.new(1, 0, 0, 30)
 SearchBox.BackgroundColor3 = Color3.fromRGB(30, 30, 38)
@@ -125,6 +121,7 @@ SearchBox.ClearTextOnFocus = false
 SearchBox.Parent = Content
 Instance.new("UICorner", SearchBox).CornerRadius = UDim.new(0, 6)
 
+-- Oyuncu Listesi
 local PlayerList = Instance.new("ScrollingFrame")
 PlayerList.Size = UDim2.new(1, 0, 1, -112)
 PlayerList.Position = UDim2.new(0, 0, 0, 36)
@@ -149,6 +146,7 @@ ListPadding.PaddingLeft = UDim.new(0, 4)
 ListPadding.PaddingRight = UDim.new(0, 4)
 ListPadding.Parent = PlayerList
 
+-- Durum Etiketi
 local StatusLabel = Instance.new("TextLabel")
 StatusLabel.Size = UDim2.new(1, 0, 0, 22)
 StatusLabel.Position = UDim2.new(0, 0, 1, -70)
@@ -161,6 +159,7 @@ StatusLabel.TextXAlignment = Enum.TextXAlignment.Left
 StatusLabel.TextTruncate = Enum.TextTruncate.AtEnd
 StatusLabel.Parent = Content
 
+-- Fling Başlat / Durdur Butonu
 local ToggleBtn = Instance.new("TextButton")
 ToggleBtn.Size = UDim2.new(1, 0, 0, 38)
 ToggleBtn.Position = UDim2.new(0, 0, 1, -42)
@@ -175,7 +174,7 @@ Instance.new("UICorner", ToggleBtn).CornerRadius = UDim.new(0, 6)
 -- Sürükleme Mantığı
 do
 	local dragging, dragInput, dragStart, startPos
-	table.insert(connections, TopBar.InputBegan:Connect(function(input)
+	TopBar.InputBegan:Connect(function(input)
 		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
 			dragging = true
 			dragStart = input.Position
@@ -186,13 +185,13 @@ do
 				end
 			end)
 		end
-	end))
-	table.insert(connections, TopBar.InputChanged:Connect(function(input)
+	end)
+	TopBar.InputChanged:Connect(function(input)
 		if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
 			dragInput = input
 		end
-	end))
-	table.insert(connections, UserInputService.InputChanged:Connect(function(input)
+	end)
+	UserInputService.InputChanged:Connect(function(input)
 		if input == dragInput and dragging then
 			local delta = input.Position - dragStart
 			MainFrame.Position = UDim2.new(
@@ -200,18 +199,19 @@ do
 				startPos.Y.Scale, startPos.Y.Offset + delta.Y
 			)
 		end
-	end))
+	end)
 end
 
 -- Küçültme
 local minimized = false
-table.insert(connections, MinBtn.MouseButton1Click:Connect(function()
+MinBtn.MouseButton1Click:Connect(function()
 	minimized = not minimized
 	Content.Visible = not minimized
 	MainFrame.Size = minimized and UDim2.new(0, 280, 0, 34) or UDim2.new(0, 280, 0, 380)
 	MinBtn.Text = minimized and "+" or "-"
-end))
+end)
 
+-- Yardımcı Fonksiyonlar
 local function getCharacterParts(player)
 	if not player then return nil end
 	local char = player.Character
@@ -219,15 +219,6 @@ local function getCharacterParts(player)
 	local hum = char:FindFirstChildOfClass("Humanoid")
 	local root = char:FindFirstChild("HumanoidRootPart") or (hum and hum.RootPart)
 	return char, hum, root
-end
-
-local function restoreDestroyHeight()
-	if destroyHeightModified then
-		pcall(function()
-			Workspace.FallenPartsDestroyHeight = savedDestroyHeight
-		end)
-		destroyHeightModified = false
-	end
 end
 
 local function cleanupFlingPhysics(restorePos)
@@ -238,6 +229,8 @@ local function cleanupFlingPhysics(restorePos)
 
 	local _, localHum, localRoot = getCharacterParts(LocalPlayer)
 	if localRoot then
+		localRoot.Velocity = Vector3.zero
+		localRoot.RotVelocity = Vector3.zero
 		pcall(function()
 			localRoot.AssemblyLinearVelocity = Vector3.zero
 			localRoot.AssemblyAngularVelocity = Vector3.zero
@@ -248,22 +241,23 @@ local function cleanupFlingPhysics(restorePos)
 	end
 
 	if localHum then
-		pcall(function()
-			localHum:SetStateEnabled(Enum.HumanoidStateType.Seated, true)
-			Workspace.CurrentCamera.CameraSubject = localHum
-		end)
+		localHum:SetStateEnabled(Enum.HumanoidStateType.Seated, true)
+		Workspace.CurrentCamera.CameraSubject = localHum
 	end
 
-	restoreDestroyHeight()
+	pcall(function()
+		Workspace.FallenPartsDestroyHeight = savedDestroyHeight
+	end)
+
 	activeFlinging = false
 end
 
 local function updateButtonVisuals()
 	for plr, btn in pairs(playerButtons) do
-		if btn and btn.Parent then
-			btn.BackgroundColor3 = (plr == selectedPlayer)
-				and Color3.fromRGB(50, 110, 190)
-				or Color3.fromRGB(36, 36, 46)
+		if plr == selectedPlayer then
+			btn.BackgroundColor3 = Color3.fromRGB(50, 110, 190)
+		else
+			btn.BackgroundColor3 = Color3.fromRGB(36, 36, 46)
 		end
 	end
 
@@ -280,7 +274,7 @@ local function refreshPlayerList()
 	local query = string.lower(SearchBox.Text or "")
 	for plr, btn in pairs(playerButtons) do
 		if not plr.Parent then
-			if btn then btn:Destroy() end
+			btn:Destroy()
 			playerButtons[plr] = nil
 		end
 	end
@@ -304,9 +298,10 @@ local function refreshPlayerList()
 				local pad = Instance.new("UIPadding", btn)
 				pad.PaddingLeft = UDim.new(0, 8)
 
-				btn.Text = (plr.DisplayName ~= plr.Name)
+				local label = (plr.DisplayName ~= plr.Name)
 					and (plr.DisplayName .. " (@" .. plr.Name .. ")")
 					or plr.Name
+				btn.Text = label
 
 				btn.MouseButton1Click:Connect(function()
 					selectedPlayer = plr
@@ -328,9 +323,9 @@ local function refreshPlayerList()
 	updateButtonVisuals()
 end
 
-table.insert(connections, SearchBox:GetPropertyChangedSignal("Text"):Connect(refreshPlayerList))
-table.insert(connections, Players.PlayerAdded:Connect(refreshPlayerList))
-table.insert(connections, Players.PlayerRemoving:Connect(function(plr)
+SearchBox:GetPropertyChangedSignal("Text"):Connect(refreshPlayerList)
+Players.PlayerAdded:Connect(refreshPlayerList)
+Players.PlayerRemoving:Connect(function(plr)
 	if plr == selectedPlayer then
 		flingEnabled = false
 		cleanupFlingPhysics(true)
@@ -339,9 +334,9 @@ table.insert(connections, Players.PlayerRemoving:Connect(function(plr)
 		StatusLabel.Text = "Durum: Hedef sunucudan çıktı"
 	end
 	refreshPlayerList()
-end))
+end)
 
-table.insert(connections, ToggleBtn.MouseButton1Click:Connect(function()
+ToggleBtn.MouseButton1Click:Connect(function()
 	if not selectedPlayer or not selectedPlayer.Parent then
 		StatusLabel.Text = "Durum: Önce listeden hedef seç"
 		return
@@ -360,8 +355,9 @@ table.insert(connections, ToggleBtn.MouseButton1Click:Connect(function()
 		StatusLabel.Text = "Başlatılıyor: " .. selectedPlayer.Name
 	end
 	updateButtonVisuals()
-end))
+end)
 
+-- Ana Fling & Respawn Takip Döngüsü
 local heartbeatConn
 heartbeatConn = RunService.Heartbeat:Connect(function()
 	if not flingEnabled or not selectedPlayer then return end
@@ -398,25 +394,24 @@ heartbeatConn = RunService.Heartbeat:Connect(function()
 		return
 	end
 
+	-- Hedef canlı: Fling başlat veya devam ettir
 	if not activeFlinging then
 		if not savedCFrame then
 			savedCFrame = localRoot.CFrame
 		end
-		if not destroyHeightModified then
+		pcall(function()
 			savedDestroyHeight = Workspace.FallenPartsDestroyHeight
-			pcall(function()
-				Workspace.FallenPartsDestroyHeight = -50000
-				destroyHeightModified = true
-			end)
-		end
+			Workspace.FallenPartsDestroyHeight = 0 / 0
+		end)
 
 		localHum:SetStateEnabled(Enum.HumanoidStateType.Seated, false)
 		localHum.Sit = false
 
 		bavInstance = Instance.new("BodyAngularVelocity")
 		bavInstance.Name = "LunyxSpin"
-		bavInstance.MaxTorque = Vector3.new(1e7, 1e7, 1e7)
-		bavInstance.AngularVelocity = Vector3.new(0, 5000, 0)
+		bavInstance.MaxTorque = Vector3.new(0, math.huge, 0)
+		bavInstance.P = math.huge
+		bavInstance.AngularVelocity = Vector3.new(0, 99999, 0)
 		bavInstance.Parent = localRoot
 
 		activeFlinging = true
@@ -427,30 +422,17 @@ heartbeatConn = RunService.Heartbeat:Connect(function()
 	localHum.Sit = false
 
 	spinAngle = (spinAngle + 60) % 360
-	local targetVel = targetRoot.AssemblyLinearVelocity
-	local predictedPos = isFiniteVector(targetVel)
-		and (targetRoot.Position + targetVel * 0.08)
-		or targetRoot.Position
-
-	localRoot.CFrame = CFrame.new(predictedPos)
-		* CFrame.Angles(math.rad(spinAngle), math.rad(spinAngle * 0.5), 0)
-
-	pcall(function()
-		localRoot.AssemblyLinearVelocity = Vector3.new(4000, 4000, 4000)
-		localRoot.AssemblyAngularVelocity = Vector3.new(10000, 10000, 10000)
-	end)
+	local predictedCFrame = targetRoot.CFrame + (targetRoot.Velocity * 0.12)
+	localRoot.CFrame = predictedCFrame * CFrame.Angles(math.rad(spinAngle), math.rad(spinAngle * 0.5), 0)
+	localRoot.Velocity = Vector3.new(9e7, 9e7 * 10, 9e7)
+	localRoot.RotVelocity = Vector3.new(9e8, 9e8, 9e8)
 end)
 
 CloseBtn.MouseButton1Click:Connect(function()
 	flingEnabled = false
 	if heartbeatConn then
 		heartbeatConn:Disconnect()
-		heartbeatConn = nil
 	end
-	for _, conn in ipairs(connections) do
-		conn:Disconnect()
-	end
-	table.clear(connections)
 	cleanupFlingPhysics(true)
 	ScreenGui:Destroy()
 end)
