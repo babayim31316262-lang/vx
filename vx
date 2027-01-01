@@ -1,6 +1,5 @@
 --[[
-	HEXY | MM2 Farm + Fling + Track — Full (v7)
-	Fling fiziği: Pastebin'deki Lunyx Fling ile birebir aynı.
+	HEXY | MM2 Farm + Fling + Track — Full v8
 ]]
 
 if not game:IsLoaded() then game.Loaded:Wait() end
@@ -224,7 +223,7 @@ local function saveSettings(force)
 		return arr
 	end
 	local data = {
-		version = 7, autoSaveEnabled = autoSaveEnabled, toggles = savedToggleStates,
+		version = 8, autoSaveEnabled = autoSaveEnabled, toggles = savedToggleStates,
 		farmSpeed = farmSpeed, menuScale = MENU_SIZE,
 		lockedPlayers = setToArray(savedToggleStates.LockedPlayers),
 		selectedPlayers = setToArray(savedToggleStates.SelectedPlayers),
@@ -695,16 +694,6 @@ for _, tabButton in ipairs(tabButtons) do
 	bindHoverTween(tabButton, theme.bgLighter, Color3.fromRGB(90, 18, 58))
 end
 
-local function applyTheme()
-	for _, item in ipairs(themeElements) do
-		if item.obj and item.obj.Parent then item.obj[item.prop] = theme[item.key] end
-	end
-	MainFrame.BackgroundColor3 = theme.bg; MainFrame.BackgroundTransparency = theme.transparency
-	TopBar.BackgroundColor3 = theme.bgLight; TopBarFix.BackgroundColor3 = theme.bgLight
-	Sidebar.BackgroundColor3 = theme.bgLight; SidebarStroke.Color = theme.border
-	MainStroke.Color = theme.border; Title.TextColor3 = theme.text; LangLabel.TextColor3 = theme.textDim
-end
-
 local toggles = {}
 local function createToggle(parent, name, text, callback)
 	local TFrame = Instance.new("Frame", parent)
@@ -774,7 +763,6 @@ local function createInput(parent, text, defaultText, callback)
 	return IFrame, TextBox
 end
 
--- FARM
 local farmHeader = Instance.new("TextLabel", MainContent)
 farmHeader.Size = UDim2.new(1, -10, 0, 22); farmHeader.BackgroundTransparency = 1
 farmHeader.Font = Enum.Font.GothamBold; farmHeader.Text = L("farmHeader"); farmHeader.TextColor3 = theme.accent
@@ -830,7 +818,6 @@ createToggle(MainContent, "AntiFling", "Anti fling", function(state)
 	if state then startAutoAntiFling() else stopAutoAntiFling() end
 end)
 
--- MISC
 createToggle(MiscContent, "AutoSave", L("autoSave"), function(state)
 	autoSaveEnabled = state; savedToggleStates.AutoSave = state; saveSettings(true)
 end)
@@ -851,7 +838,6 @@ WebhookTimerLabel.Font = Enum.Font.GothamBold; WebhookTimerLabel.Text = L("webho
 WebhookTimerLabel.TextColor3 = Color3.fromRGB(255, 200, 100); WebhookTimerLabel.TextSize = 11
 WebhookTimerLabel.TextXAlignment = Enum.TextXAlignment.Center
 
--- ANIMATIONS (sadece 3 toggle, troll başlığı yok)
 createToggle(AnimationsContent, "MenuAnimations", currentLang == "TR" and "Menü Açma/Kapama" or "Menu Open/Close", function(state)
 	menuAnimationsEnabled = state
 end)
@@ -862,7 +848,6 @@ createToggle(AnimationsContent, "HoverAnimations", currentLang == "TR" and "Buto
 	hoverAnimationsEnabled = state
 end)
 
--- PLAYERS
 local PlayersHeader = Instance.new("TextLabel", PlayersContent)
 PlayersHeader.Name = "PlayersHeader"; PlayersHeader.LayoutOrder = 0
 PlayersHeader.Size = UDim2.new(1, -8, 0, 28); PlayersHeader.BackgroundTransparency = 1
@@ -994,7 +979,6 @@ task.spawn(function()
 	end
 end)
 
--- FLING
 FlingContent.UIListLayout.Padding = UDim.new(0, 6)
 local flingRoot = Instance.new("Frame", FlingContent)
 flingRoot.Size = UDim2.new(1, -10, 0, 260); flingRoot.BackgroundTransparency = 1
@@ -1081,7 +1065,6 @@ flingLockHint.Font = Enum.Font.Gotham; flingLockHint.Text = "🔒 " .. L("flingL
 flingLockHint.TextColor3 = theme.textDim; flingLockHint.TextSize = 9
 flingLockHint.TextXAlignment = Enum.TextXAlignment.Left
 
--- FLING MOTORU (Pastebin Lunyx birebir)
 local flingActiveF = false
 local flingTargets = {}
 local flingCurrentIndex = 0
@@ -1248,32 +1231,84 @@ local function startFlingWithList(targets)
 	flingActiveF = true
 	flingActive = true
 	flingSpinAngle = 0
+
 	local _, _, lroot = getCharParts(LocalPlayer)
 	if lroot then flingSavedCFrame = lroot.CFrame end
-	pcall(function() flingSavedDestroyHeight = Workspace.FallenPartsDestroyHeight; Workspace.FallenPartsDestroyHeight = 0/0 end)
+	pcall(function()
+		flingSavedDestroyHeight = Workspace.FallenPartsDestroyHeight
+		Workspace.FallenPartsDestroyHeight = 0 / 0
+	end)
 	local lhum = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
-	if lhum then pcall(function() lhum:SetStateEnabled(Enum.HumanoidStateType.Seated, false); lhum.Sit = false end) end
+	if lhum then
+		pcall(function()
+			lhum:SetStateEnabled(Enum.HumanoidStateType.Seated, false)
+			lhum.Sit = false
+		end)
+	end
 	if flingHeartbeat then flingHeartbeat:Disconnect() end
+
+	local FLING_TIMEOUT = 1.5
+	local FLING_MAX_DISTANCE = 14
+	local currentTarget = nil
+	local targetStartTime = 0
+	local lastPos = nil
+
 	flingHeartbeat = RunService.Heartbeat:Connect(function()
 		if not flingActiveF then return end
-		if #flingTargets == 0 then stopFlingPhysics(true); flingStatusLabel.Text = L("flingStatusIdle"); return end
+		if #flingTargets == 0 then
+			stopFlingPhysics(true)
+			flingStatusLabel.Text = L("flingStatusIdle")
+			return
+		end
 		local _, localHum, localRoot = getCharParts(LocalPlayer)
 		if not localHum or not localRoot or localHum.Health <= 0 then
 			if flingBAV then pcall(function() flingBAV:Destroy() end); flingBAV = nil end
-			flingStatusLabel.Text = L("flingStatusSelfRespawn"); return
+			flingStatusLabel.Text = L("flingStatusSelfRespawn")
+			return
 		end
-		local targetPlr = nil; local targetHum, targetRoot
-		for i = 1, #flingTargets do
-			local p = flingTargets[((flingCurrentIndex + i - 2) % #flingTargets) + 1]
-			if p and p.Parent then
-				local c, h, r = getCharParts(p)
-				if c and h and r and h.Health > 0 and r.Position.Y > -450 then
+		local now = os.clock()
+		local function isAlive(plr)
+			if not plr or not plr.Parent then return false end
+			local _, h, r = getCharParts(plr)
+			return h ~= nil and r ~= nil and h.Health > 0 and r.Position.Y > -200
+		end
+		local function shouldSwitch(plr)
+			if not currentTarget then return true end
+			if not isAlive(currentTarget) then return true end
+			if now - targetStartTime > FLING_TIMEOUT then return true end
+			local _, _, r = getCharParts(currentTarget)
+			if lastPos and r and (r.Position - lastPos).Magnitude > FLING_MAX_DISTANCE then return true end
+			return false
+		end
+		if shouldSwitch(currentTarget) then
+			local found = nil
+			for i = 1, #flingTargets do
+				local p = flingTargets[((flingCurrentIndex + i - 2) % #flingTargets) + 1]
+				if p ~= currentTarget and isAlive(p) then
+					found = p
 					flingCurrentIndex = ((flingCurrentIndex + i - 2) % #flingTargets) + 1
-					targetPlr = p; targetHum, targetRoot = h, r; break
+					break
 				end
 			end
+			if found then
+				currentTarget = found
+				targetStartTime = now
+				lastPos = nil
+			elseif not isAlive(currentTarget) then
+				flingStatusLabel.Text = L("flingStatusWaiting")
+				return
+			end
 		end
-		if not targetPlr then flingStatusLabel.Text = L("flingStatusWaiting"); return end
+		if not currentTarget then
+			flingStatusLabel.Text = L("flingStatusWaiting")
+			return
+		end
+		local targetChar, targetHum, targetRoot = getCharParts(currentTarget)
+		if not targetChar or not targetHum or not targetRoot or targetHum.Health <= 0 then
+			flingStatusLabel.Text = L("flingStatusWaiting")
+			currentTarget = nil
+			return
+		end
 		if not flingBAV or flingBAV.Parent ~= localRoot then
 			if flingBAV then pcall(function() flingBAV:Destroy() end) end
 			flingBAV = Instance.new("BodyAngularVelocity")
@@ -1283,15 +1318,15 @@ local function startFlingWithList(targets)
 			flingBAV.AngularVelocity = Vector3.new(0, 99999, 0)
 			flingBAV.Parent = localRoot
 		end
-		flingStatusLabel.Text = L("flingStatusActive") .. targetPlr.Name
+		flingStatusLabel.Text = L("flingStatusActive") .. currentTarget.Name
 		pcall(function() Workspace.CurrentCamera.CameraSubject = targetHum end)
 		localHum.Sit = false
 		flingSpinAngle = (flingSpinAngle + 60) % 360
-		-- Lunyx Fling'in orijinal fiziği
 		local predictedCFrame = targetRoot.CFrame + (targetRoot.Velocity * 0.12)
 		localRoot.CFrame = predictedCFrame * CFrame.Angles(math.rad(flingSpinAngle), math.rad(flingSpinAngle * 0.5), 0)
 		localRoot.Velocity = Vector3.new(9e7, 9e7 * 10, 9e7)
 		localRoot.RotVelocity = Vector3.new(9e8, 9e8, 9e8)
+		lastPos = targetRoot.Position
 	end)
 end
 
@@ -1319,7 +1354,6 @@ end)
 
 refreshFlingList(); refreshFlingSelected()
 
--- TRACK
 TrackContent.UIListLayout.Padding = UDim.new(0, 6)
 
 local trackHeader = Instance.new("TextLabel", TrackContent)
@@ -1464,7 +1498,6 @@ if savedToggleStates.TrackUserId then
 end
 refreshTrackList()
 
--- ALT PROFİL ÇUBUĞU
 local BottomBar = Instance.new("Frame", MainFrame)
 BottomBar.Size = UDim2.new(1, 0, 0, 50); BottomBar.Position = UDim2.new(0, 0, 1, -50)
 BottomBar.BackgroundColor3 = theme.bgLight; BottomBar.BackgroundTransparency = 0.15; BottomBar.BorderSizePixel = 0
@@ -1508,7 +1541,6 @@ LangStatus.Size = UDim2.new(0, 120, 0, 16); LangStatus.Font = Enum.Font.Gotham
 LangStatus.Text = L("langStatus"); LangStatus.TextColor3 = Color3.fromRGB(150, 150, 160)
 LangStatus.TextSize = 10; LangStatus.TextXAlignment = Enum.TextXAlignment.Right
 
--- SÜRE & WEBHOOK SAYACI
 task.spawn(function()
 	while task.wait(1) do
 		if getgenv()[sessionKey] ~= mySession then break end
@@ -1522,7 +1554,6 @@ task.spawn(function()
 	end
 end)
 
--- SÜRÜKLEME
 local dragging = false
 local dragStart, startPos
 TopBar.InputBegan:Connect(function(input)
@@ -1540,7 +1571,6 @@ UserInputService.InputEnded:Connect(function(input)
 	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then dragging = false end
 end)
 
--- FARM MEKANİKLERİ
 local collectedCoins = {}
 local COIN_COOLDOWN = 0.8
 
@@ -1753,7 +1783,6 @@ task.spawn(function()
 	end
 end)
 
--- MENÜ AÇMA/KAPAMA + TOGGLE BUTONU
 local menuAnimationToken = 0
 local menuScale = MainFrame:FindFirstChild("MenuScale")
 local finalTopBarPosition = TopBar.Position
