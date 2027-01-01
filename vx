@@ -37,6 +37,7 @@ removeOldAntiAfkOverlay(CoreGui)
 pcall(function() removeOldAntiAfkOverlay(LocalPlayer:WaitForChild("PlayerGui", 5)) end)
 
 -- // Çoklu Roblox pencereleri için oturum izolasyonu
+-- Her oyuncu + oyun sunucusu kendi oturum anahtarını kullanır.
 local sessionServerId = (game.JobId ~= "" and game.JobId) or "local"
 local sessionKey = "HEXY_MM2FarmSession_" .. tostring(LocalPlayer.UserId) .. "_" .. tostring(game.PlaceId) .. "_" .. tostring(sessionServerId)
 local mySession = HttpService:GenerateGUID(false)
@@ -149,6 +150,8 @@ local savedToggleStates = {}
 local start_position
 local activeFarmTween = nil
 
+-- Remember the lobby position, but ignore large teleports so that the map spawn
+-- cannot accidentally be mistaken for the lobby (or vice versa).
 task.spawn(function()
 	while task.wait(0.1) do
 		if getgenv()[sessionKey] ~= mySession then break end
@@ -164,7 +167,6 @@ task.spawn(function()
 		end
 	end
 end)
-
 local farmSpeed = 20
 local autoResetEnabled = false
 local resetting = false
@@ -173,15 +175,16 @@ local antiFlingConnection = nil
 local antiFlingEnabled = true
 
 -- // Tema Değişkenleri
-local BANNER_ID = "rbxassetid://76396890463650"
-local LOGO_ID = "rbxassetid://71738305884367"
-local TOGGLE_ID = "rbxassetid://71738305884367"
-local BACKGROUND_ID = LOGO_ID
+-- // Görseller: PNG'leri Roblox'a yükleyip ID'leri buraya yaz. Boş kalırsa yazı gösterilir.
+local BANNER_ID = "rbxassetid://76396890463650" -- HEXY başlık
+local LOGO_ID = "rbxassetid://71738305884367"   -- ana görsel (sağ panel)
+local TOGGLE_ID = "rbxassetid://71738305884367" -- açma/kapama düğmesi
+local BACKGROUND_ID = LOGO_ID -- menü arka planı; farklı görsel için ID bağlantısını değiştir
 
-local SPLASH_ID = BANNER_ID
-local INTRO_SIZE = 1
-local MENU_SIZE = 1.0
-local INTRO_TIME = 3
+local SPLASH_ID = BANNER_ID                      -- açılış ekranı görseli (HEXY resmi)
+local INTRO_SIZE = 1                             -- yükleme ekranı boyutu (1.2 = daha büyük, 0.8 = daha küçük)
+local MENU_SIZE = 1.0                            -- menü boyutu (1 = büyük, 0.7 = küçük)
+local INTRO_TIME = 3                             -- açılış ekranı süresi (saniye)
 
 local theme = {
 	bg = Color3.fromRGB(14, 4, 10),
@@ -196,7 +199,7 @@ local theme = {
 
 local themeElements = {}
 
--- // AutoSave
+-- // AutoSave: bütün Roblox hesaplarında aynı ayar dosyası kullanılır.
 local CONFIG_FILE = "HEXY_MM2_Farm_Settings.json"
 local SETTINGS_CACHE_KEY = "HEXYMM2FarmSettings_Shared"
 
@@ -349,6 +352,7 @@ local function restoreCharacterCollisions()
 	end
 end
 
+-- Farm kapatıldığında karakteri haritanın yüzeyine geri çıkar.
 local function restoreFarmCharacterPosition()
 	if activeFarmTween then
 		pcall(function() activeFarmTween:Cancel() end)
@@ -560,22 +564,4 @@ do
 	end
 
 	local glow = Instance.new("Frame", dim)
-	glow.AnchorPoint = Vector2.new(0.5, 0.5)
-	glow.Position = UDim2.new(0.5, 0, 0.5, 0)
-	glow.Size = UDim2.new(0, 340, 0, 249)
-	glow.BackgroundTransparency = 1
-	corner(glow)
-	local glowStroke = Instance.new("UIStroke", glow)
-	glowStroke.Color = PINK
-	glowStroke.Thickness = 7
-	glowStroke.Transparency = 1
-
-	local card = Instance.new("CanvasGroup", dim)
-	card.AnchorPoint = Vector2.new(0.5, 0.5)
-	card.Position = UDim2.new(0.5, 0, 0.5, 0)
-	card.Size = UDim2.new(0, 340, 0, 249)
-	card.BackgroundColor3 = DARK
-	card.BorderSizePixel = 0
-	card.GroupTransparency = 1
-	corner(card)
-	local stroke = Instance.
+	glow.
